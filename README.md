@@ -26,8 +26,29 @@ backend/
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r backend/requirements/dev.txt
+cp .env.example .env              # then fill in secrets
+docker compose up -d db redis
+cd backend && python manage.py migrate
+python manage.py runserver        # API docs at http://localhost:8000/api/docs/
+pytest                            # from backend/
 ```
+
+To receive OTP SMS in dev, run a worker (codes are printed by `ConsoleSMSBackend`):
+
+```bash
+celery -A config worker -Q default,notify --pool=solo -l info   # --pool=solo on macOS
+```
+
+## API (v1)
+
+| Method | Path | Auth | Purpose |
+| --- | --- | --- | --- |
+| GET | `/health/` | none | DB and Redis check (503 if degraded) |
+| POST | `/api/v1/auth/otp/request/` | none | Send a 6-digit login code by SMS |
+| POST | `/api/v1/auth/otp/verify/` | none | Exchange phone + code for JWTs; creates the user on first login |
+| POST | `/api/v1/auth/token/refresh/` | none | New access token from a refresh token |
+| GET/PATCH | `/api/v1/me/` | JWT | Profile; set `name` and `role` (tenant or owner) |
 
 ## Status
 
-Phase 1 (week 1, day 1): project scaffolding in progress.
+Phase 1: scaffolding done; OTP phone login and `/me` implemented.
