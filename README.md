@@ -16,9 +16,14 @@ An AI-powered rental app where every flat is filmed live in the app, every owner
 
 ```
 backend/
+  apps/
+    accounts/  # users, OTP login, /me
+    listings/  # listing model, public search API, seed_listings command
+    core/      # base models, health check
   requirements/
     base.txt   # runtime dependencies
     dev.txt    # test and lint tools (pytest, ruff, pre-commit)
+frontend/      # Vite + React + TypeScript web app
 ```
 
 ## Getting started
@@ -29,9 +34,18 @@ pip install -r backend/requirements/dev.txt
 cp .env.example .env              # then fill in secrets
 docker compose up -d db redis
 cd backend && python manage.py migrate
+python manage.py seed_listings    # sample owners and listings (add --reset to redo)
 python manage.py runserver        # API docs at http://localhost:8000/api/docs/
 pytest                            # from backend/
 ```
+
+Web app (in a second terminal, with Django running on :8000):
+
+```bash
+cd frontend && npm install && npm run dev   # http://localhost:5173
+```
+
+Vite proxies `/api` to Django, so no CORS setup is needed in dev.
 
 To receive OTP SMS in dev, run a worker (codes are printed by `ConsoleSMSBackend`):
 
@@ -48,7 +62,10 @@ celery -A config worker -Q default,notify --pool=solo -l info   # --pool=solo on
 | POST | `/api/v1/auth/otp/verify/` | none | Exchange phone + code for JWTs; creates the user on first login |
 | POST | `/api/v1/auth/token/refresh/` | none | New access token from a refresh token |
 | GET/PATCH | `/api/v1/me/` | JWT | Profile; set `name` and `role` (tenant or owner) |
+| GET | `/api/v1/listings/` | none | Search live listings. Filters: `q`, `city`, `min_rent`, `max_rent`, `bedrooms` (minimum), `property_type`, `furnishing`, `preferences` (comma-separated, all must match), `lat`+`lng`+`radius_km`; `ordering` = `newest`, `rent_asc`, `rent_desc`, `distance`; `page` |
+| GET | `/api/v1/listings/{id}/` | none | Listing detail (exact address hidden, location rounded to ~100 m) |
+| GET | `/api/v1/listings/filters/` | none | Cities with live listings and labels for all tags |
 
 ## Status
 
-Phase 1: scaffolding done; OTP phone login and `/me` implemented.
+Phase 1: OTP phone login, listing search API, and a web app to browse listings. Owner listing creation, KYC and live capture are next.
