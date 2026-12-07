@@ -44,6 +44,7 @@ DJANGO_APPS = [
 THIRD_PARTY_APPS = [
     "rest_framework",
     "rest_framework_simplejwt",
+    "rest_framework_simplejwt.token_blacklist",  # logout + refresh rotation
     "drf_spectacular",
     "corsheaders",
 ]
@@ -135,6 +136,7 @@ SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=15),
     "REFRESH_TOKEN_LIFETIME": timedelta(days=30),
     "ROTATE_REFRESH_TOKENS": True,
+    "BLACKLIST_AFTER_ROTATION": True,  # a used refresh token stops working
     "USER_AUTHENTICATION_RULE": "apps.accounts.authentication.user_can_authenticate",
 }
 
@@ -162,6 +164,9 @@ OTP_TTL_SECONDS = 5 * 60
 OTP_MAX_ATTEMPTS = 5  # wrong guesses before the code is thrown away
 OTP_RESEND_COOLDOWN_SECONDS = 60
 OTP_MAX_REQUESTS_PER_HOUR = 5  # per phone number
+# Dev only: return the code in the API response so login works without a
+# Celery worker or SMS provider. prod.py refuses to start with this on.
+OTP_DEV_ECHO_CODE = False
 SMS_BACKEND = env("SMS_BACKEND", default="apps.accounts.sms.ConsoleSMSBackend")
 
 # --- Celery ---------------------------------------------------------------

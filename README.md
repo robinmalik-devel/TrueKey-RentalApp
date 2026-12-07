@@ -47,7 +47,7 @@ cd frontend && npm install && npm run dev   # http://localhost:5173
 
 Vite proxies `/api` to Django, so no CORS setup is needed in dev.
 
-To receive OTP SMS in dev, run a worker (codes are printed by `ConsoleSMSBackend`):
+Logging in locally: dev settings set `OTP_DEV_ECHO_CODE = True`, so the code is returned by the API and shown on the login screen. No worker or SMS provider needed. To exercise the real SMS path instead, run a worker (codes are printed by `ConsoleSMSBackend`):
 
 ```bash
 celery -A config worker -Q default,notify --pool=solo -l info   # --pool=solo on macOS
@@ -61,6 +61,7 @@ celery -A config worker -Q default,notify --pool=solo -l info   # --pool=solo on
 | POST | `/api/v1/auth/otp/request/` | none | Send a 6-digit login code by SMS |
 | POST | `/api/v1/auth/otp/verify/` | none | Exchange phone + code for JWTs; creates the user on first login |
 | POST | `/api/v1/auth/token/refresh/` | none | New access token from a refresh token |
+| POST | `/api/v1/auth/logout/` | none | Revoke a refresh token (send `{"refresh": ...}`) |
 | GET/PATCH | `/api/v1/me/` | JWT | Profile; set `name` and `role` (tenant or owner) |
 | GET | `/api/v1/listings/` | none | Search live listings. Filters: `q`, `city`, `min_rent`, `max_rent`, `bedrooms` (minimum), `property_type`, `furnishing`, `preferences` (comma-separated, all must match), `lat`+`lng`+`radius_km`; `ordering` = `newest`, `rent_asc`, `rent_desc`, `distance`; `page` |
 | GET | `/api/v1/listings/{id}/` | none | Listing detail (exact address hidden, location rounded to ~100 m) |
