@@ -4,6 +4,7 @@ from django.contrib.postgres.fields import ArrayField
 from django.contrib.postgres.indexes import GinIndex
 from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
 from django.db import models
+from django.utils import timezone
 
 from apps.core.models import SoftDeleteModel, SoftDeleteQuerySet
 
@@ -44,6 +45,10 @@ def _choice_array(choices):
     )
 
 
+class InvalidTransition(Exception):
+    """A status change that is not allowed from the listing's current status."""
+
+
 class ListingQuerySet(SoftDeleteQuerySet):
     def live(self):
         return self.alive().filter(status=Listing.Status.LIVE)
@@ -75,6 +80,8 @@ class Listing(SoftDeleteModel):
         max_length=10, choices=Status.choices, default=Status.DRAFT, db_index=True
     )
     verified_at = models.DateTimeField(null=True, blank=True)
+    # Shown to the owner when a reviewer sends the listing back.
+    review_note = models.TextField(blank=True)
 
     title = models.CharField(max_length=120)
     description = models.TextField(blank=True)
@@ -117,3 +124,39 @@ class Listing(SoftDeleteModel):
 
     def __str__(self):
         return f"{self.title} ({self.locality}, {self.city})"
+
+    # --- Status changes ---------------------------------------------------
+    # Owners: submit, withdraw, archive. Reviewers: approve, send_back.
+    # Only drafts can be edited; see OwnerListingViewSet.
+
+    @property
+    def is_editable(self):
+        return self.status == self.Status.DRAFT
+
+    def _move(self, allowed_from, to, **fields):
+        if self.status not in allowed_from:
+            raise InvalidTransition(
+                f"Can't move a listing from {self.get_status_display().lower()} "
+                f"to {self.Status(to).label.lower()}."
+            )
+        self.status = to
+        for name, value in fields.items():
+            setattr(self, name, value)
+        self.save(update_fields=["status", "updated_at", *fields])
+
+    def submit(self):
+        self._move({self.Status.DRAFT}, self.Status.IN_REVIEW, review_note="")
+
+    def withdraw(self):
+        self._move({self.Status.IN_REVIEW}, self.Status.DRAFT)
+
+    def approve(self):
+        self._move(
+            {self.Status.IN_REVIEW}, self.Status.LIVE, verified_at=timezone.now()
+        )
+
+    def send_back(self, note=""):
+        self._move({self.Status.IN_REVIEW}, self.Status.DRAFT, review_note=note)
+
+    def archive(self):
+        self._move({self.Status.LIVE, self.Status.RENTED}, self.Status.ARCHIVED)
