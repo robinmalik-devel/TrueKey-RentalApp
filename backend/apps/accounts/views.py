@@ -47,16 +47,16 @@ class OTPRequestView(PublicAuthView):
         serializer = OTPRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         try:
-            otp.request_otp(serializer.validated_data["phone"])
+            code = otp.request_otp(serializer.validated_data["phone"])
         except otp.OTPThrottled as exc:
             raise Throttled(wait=exc.wait) from exc
-        return Response(
-            {
-                "expires_in": settings.OTP_TTL_SECONDS,
-                "resend_after": settings.OTP_RESEND_COOLDOWN_SECONDS,
-            },
-            status=status.HTTP_202_ACCEPTED,
-        )
+        body = {
+            "expires_in": settings.OTP_TTL_SECONDS,
+            "resend_after": settings.OTP_RESEND_COOLDOWN_SECONDS,
+        }
+        if settings.OTP_DEV_ECHO_CODE:
+            body["dev_code"] = code
+        return Response(body, status=status.HTTP_202_ACCEPTED)
 
 
 class OTPVerifyView(PublicAuthView):

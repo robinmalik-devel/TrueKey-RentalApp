@@ -6,6 +6,11 @@ const inr = new Intl.NumberFormat('en-IN', {
 
 export const rupees = (n: number) => inr.format(n)
 
+/** '+919876543210' -> '+91 98765 43210' */
+export function formatPhone(phone: string) {
+  return phone.replace(/^\+91(\d{5})(\d{5})$/, '+91 $1 $2')
+}
+
 export function availableFrom(iso: string) {
   const date = new Date(`${iso}T00:00:00`)
   if (date <= new Date()) return 'Available now'
