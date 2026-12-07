@@ -164,9 +164,15 @@ OTP_MAX_REQUESTS_PER_HOUR = 5  # per phone number
 SMS_BACKEND = env("SMS_BACKEND", default="apps.accounts.sms.ConsoleSMSBackend")
 
 # --- Celery ---------------------------------------------------------------
-# Tasks pick their queue in the decorator: @shared_task(queue="ai").
 CELERY_BROKER_URL = env("REDIS_URL")
 CELERY_TASK_DEFAULT_QUEUE = "default"
+# Every task that should not run on "default" is listed here. Queues:
+# notify (SMS, WhatsApp), media (ffmpeg), ai (Claude calls). Glob patterns
+# work too, e.g. "apps.media.tasks.*". (Setting queue= on @shared_task is
+# deprecated in Celery 5 and removed in 6.)
+CELERY_TASK_ROUTES = {
+    "apps.accounts.tasks.send_otp_sms": {"queue": "notify"},
+}
 CELERY_TASK_IGNORE_RESULT = True  # results go to Postgres, not Redis
 CELERY_TASK_ACKS_LATE = True  # a task that crashes mid-run is redelivered
 CELERY_WORKER_PREFETCH_MULTIPLIER = 1  # slow AI jobs don't hog a worker

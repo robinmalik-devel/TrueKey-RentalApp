@@ -18,23 +18,28 @@ jobs:
       run:
         working-directory: backend
     env:
-      DJANGO_SECRET_KEY: ci-only-not-secret
+      DJANGO_SECRET_KEY: ci-only-not-a-real-secret-but-long-enough-for-hs256
       POSTGRES_PASSWORD: ci-password
       DATABASE_URL: postgis://truekey:ci-password@localhost:5434/truekey
       REDIS_URL: redis://localhost:6380/0
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       # Same PostGIS + pgvector image and Redis as local dev.
       - name: Start Postgres and Redis
         working-directory: .
         run: docker compose up -d --wait db redis
 
+      # Removing this flag file stops dpkg rebuilding the man-page index after
+      # the install, which is most of the time this step takes on the runner.
       - name: Install GeoDjango system libraries
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gdal-bin
+        run: |
+          sudo rm -f /var/lib/man-db/auto-update
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gdal-bin
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
