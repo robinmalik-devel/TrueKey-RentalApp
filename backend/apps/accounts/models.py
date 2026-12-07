@@ -55,3 +55,12 @@ class User(BaseModel, AbstractBaseUser, PermissionsMixin):
 
     def __str__(self):
         return self.phone
+
+    @property
+    def can_log_in(self):
+        """Suspended, banned, deactivated or deleted users get no tokens."""
+        return (
+            self.is_active
+            and self.status == self.Status.ACTIVE
+            and self.deleted_at is None
+        )
