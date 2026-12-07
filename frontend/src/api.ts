@@ -39,14 +39,56 @@ export type Page<T> = {
   results: T[]
 }
 
+export type SupportedCity = { name: string; lat: number; lng: number }
+
 export type FilterOptions = {
   cities: string[]
+  supported_cities: SupportedCity[]
   property_types: Tag[]
   furnishing: Tag[]
   preferences: Tag[]
   safety_features: Tag[]
   amenities: Tag[]
 }
+
+export type ListingStatus = 'draft' | 'in_review' | 'live' | 'rented' | 'archived'
+
+/** Everything an owner fills in. Tag fields are lists of codes. */
+export type ListingInput = {
+  title: string
+  description: string
+  property_type: string
+  bedrooms: number
+  bathrooms: number
+  area_sqft: number
+  furnishing: string
+  floor: number | null
+  total_floors: number | null
+  rent: number
+  deposit: number
+  maintenance: number
+  available_from: string
+  address_line: string
+  locality: string
+  city: string
+  pincode: string
+  location: { lat: number; lng: number }
+  preferences: string[]
+  safety_features: string[]
+  amenities: string[]
+}
+
+export type OwnerListing = ListingInput & {
+  id: string
+  status: ListingStatus
+  is_editable: boolean
+  review_note: string
+  verified_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type CursorPage<T> = { next: string | null; previous: string | null; results: T[] }
 
 export type Role = 'tenant' | 'owner' | 'verifier' | 'admin'
 
@@ -194,4 +236,24 @@ export const api = {
   me: (signal?: AbortSignal) => request<User>('/me/', { auth: true, signal }),
   updateMe: (changes: Partial<Pick<User, 'name' | 'role'>>) =>
     request<User>('/me/', { method: 'PATCH', body: changes, auth: true }),
+
+  myListings: (signal?: AbortSignal) =>
+    request<CursorPage<OwnerListing>>('/my/listings/', { auth: true, signal }),
+  myListing: (id: string, signal?: AbortSignal) =>
+    request<OwnerListing>(`/my/listings/${encodeURIComponent(id)}/`, { auth: true, signal }),
+  createListing: (data: ListingInput) =>
+    request<OwnerListing>('/my/listings/', { method: 'POST', body: data, auth: true }),
+  updateListing: (id: string, data: Partial<ListingInput>) =>
+    request<OwnerListing>(`/my/listings/${encodeURIComponent(id)}/`, {
+      method: 'PATCH',
+      body: data,
+      auth: true,
+    }),
+  deleteListing: (id: string) =>
+    request<void>(`/my/listings/${encodeURIComponent(id)}/`, { method: 'DELETE', auth: true }),
+  listingAction: (id: string, action: 'submit' | 'withdraw' | 'archive') =>
+    request<OwnerListing>(`/my/listings/${encodeURIComponent(id)}/${action}/`, {
+      method: 'POST',
+      auth: true,
+    }),
 }

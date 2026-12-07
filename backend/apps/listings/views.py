@@ -5,15 +5,20 @@ from django.db.models import Q
 from drf_spectacular.utils import extend_schema
 from rest_framework import viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.pagination import PageNumberPagination
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, BasePermission, IsAuthenticated
 from rest_framework.response import Response
 
-from .models import Amenity, Listing, Preference, SafetyFeature
+from apps.accounts.models import User
+
+from .cities import SUPPORTED_CITIES
+from .models import Amenity, InvalidTransition, Listing, Preference, SafetyFeature
 from .serializers import (
     ListingCardSerializer,
     ListingDetailSerializer,
     ListingSearchParams,
+    OwnerListingSerializer,
 )
 
 
@@ -80,7 +85,7 @@ class ListingViewSet(viewsets.ReadOnlyModelViewSet):
 
     @action(detail=False, url_path="filters", url_name="filters", pagination_class=None)
     def filter_options(self, request):
-        """Choices for the search filters: cities with live listings and tag labels."""
+        """Choices for search and the listing form: cities and labels for every tag."""
         cities = (
             Listing.objects.live()
             .order_by("city")
@@ -90,6 +95,10 @@ class ListingViewSet(viewsets.ReadOnlyModelViewSet):
         return Response(
             {
                 "cities": list(cities),
+                "supported_cities": [
+                    {"name": name, "lat": lat, "lng": lng}
+                    for name, (lat, lng) in SUPPORTED_CITIES.items()
+                ],
                 "property_types": _choices(Listing.PropertyType),
                 "furnishing": _choices(Listing.Furnishing),
                 "preferences": _choices(Preference),
@@ -97,3 +106,72 @@ class ListingViewSet(viewsets.ReadOnlyModelViewSet):
                 "amenities": _choices(Amenity),
             }
         )
+
+
+class IsOwnerRole(BasePermission):
+    message = (
+        "Only owner accounts can list properties. Switch your role to owner first."
+    )
+
+    def has_permission(self, request, view):
+        return request.user.is_authenticated and request.user.role == User.Role.OWNER
+
+
+class OwnerListingViewSet(viewsets.ModelViewSet):
+    """An owner's own listings, in every status.
+
+    Drafts can be edited and deleted. Submitting sends a draft for review;
+    withdrawing brings it back. Live listings can be archived.
+    """
+
+    serializer_class = OwnerListingSerializer
+    permission_classes = (IsAuthenticated, IsOwnerRole)
+    http_method_names = ("get", "post", "patch", "delete", "head", "options")
+
+    def get_queryset(self):
+        return Listing.objects.alive().filter(owner=self.request.user)
+
+    def perform_create(self, serializer):
+        serializer.save(owner=self.request.user, status=Listing.Status.DRAFT)
+
+    def perform_update(self, serializer):
+        if not serializer.instance.is_editable:
+            raise ValidationError(
+                {"detail": "Only drafts can be edited. Withdraw it from review first."}
+            )
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        if instance.status != Listing.Status.DRAFT:
+            raise ValidationError(
+                {
+                    "detail": "Only drafts can be deleted. Archive a live listing instead."
+                }
+            )
+        instance.soft_delete()
+
+    def _transition(self, method_name):
+        listing = self.get_object()
+        try:
+            getattr(listing, method_name)()
+        except InvalidTransition as exc:
+            raise ValidationError({"detail": str(exc)}) from exc
+        return Response(self.get_serializer(listing).data)
+
+    @extend_schema(request=None)
+    @action(detail=True, methods=["post"])
+    def submit(self, request, pk=None):
+        """Send a draft for verification."""
+        return self._transition("submit")
+
+    @extend_schema(request=None)
+    @action(detail=True, methods=["post"])
+    def withdraw(self, request, pk=None):
+        """Pull a listing out of review and back to draft."""
+        return self._transition("withdraw")
+
+    @extend_schema(request=None)
+    @action(detail=True, methods=["post"])
+    def archive(self, request, pk=None):
+        """Take a live or rented listing off the site."""
+        return self._transition("archive")

@@ -53,6 +53,18 @@ Logging in locally: dev settings set `OTP_DEV_ECHO_CODE = True`, so the code is 
 celery -A config worker -Q default,notify --pool=solo -l info   # --pool=solo on macOS
 ```
 
+## Listing lifecycle
+
+```
+draft ──submit──▶ in_review ──approve (admin)──▶ live ──archive──▶ archived
+  ▲                  │
+  └──withdraw / send back (admin, with a review note)
+```
+
+Owners edit only drafts. Reviewers approve or send back from Django admin
+(Listings → select → action); write the reason in the listing's review note
+before sending it back and the owner sees it.
+
 ## API (v1)
 
 | Method | Path | Auth | Purpose |
@@ -65,8 +77,11 @@ celery -A config worker -Q default,notify --pool=solo -l info   # --pool=solo on
 | GET/PATCH | `/api/v1/me/` | JWT | Profile; set `name` and `role` (tenant or owner) |
 | GET | `/api/v1/listings/` | none | Search live listings. Filters: `q`, `city`, `min_rent`, `max_rent`, `bedrooms` (minimum), `property_type`, `furnishing`, `preferences` (comma-separated, all must match), `lat`+`lng`+`radius_km`; `ordering` = `newest`, `rent_asc`, `rent_desc`, `distance`; `page` |
 | GET | `/api/v1/listings/{id}/` | none | Listing detail (exact address hidden, location rounded to ~100 m) |
-| GET | `/api/v1/listings/filters/` | none | Cities with live listings and labels for all tags |
+| GET | `/api/v1/listings/filters/` | none | Cities with live listings, cities owners can list in (with map centres), and labels for all tags |
+| GET/POST | `/api/v1/my/listings/` | JWT, owner | The owner's listings in every status; create a draft |
+| GET/PATCH/DELETE | `/api/v1/my/listings/{id}/` | JWT, owner | Read, edit or delete a draft |
+| POST | `/api/v1/my/listings/{id}/submit/` · `withdraw/` · `archive/` | JWT, owner | Draft → in review → draft; live → archived |
 
 ## Status
 
-Phase 1: OTP phone login, listing search API, and a web app to browse listings. Owner listing creation, KYC and live capture are next.
+Phase 1: phone login, public listing search, and owners creating listings with a review step, all in the web app. KYC, live capture and visit booking are next.
