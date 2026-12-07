@@ -45,8 +45,11 @@ def _hash(phone: str, code: str) -> str:
     ).hexdigest()
 
 
-def request_otp(phone: str) -> None:
-    """Generate a code for `phone` and queue the SMS. Raises OTPThrottled."""
+def request_otp(phone: str) -> str:
+    """Generate a code for `phone`, queue the SMS and return the code.
+
+    Raises OTPThrottled. Callers must not expose the code outside dev.
+    """
     cooldown = settings.OTP_RESEND_COOLDOWN_SECONDS
     if not cache.add(_key("cooldown", phone), 1, timeout=cooldown):
         raise OTPThrottled(cooldown)
@@ -60,6 +63,7 @@ def request_otp(phone: str) -> None:
     cache.set(_key("code", phone), _hash(phone, code), timeout=settings.OTP_TTL_SECONDS)
     cache.delete(_key("attempts", phone))
     send_otp_sms.delay(phone, code)
+    return code
 
 
 def verify_otp(phone: str, code: str) -> None:
