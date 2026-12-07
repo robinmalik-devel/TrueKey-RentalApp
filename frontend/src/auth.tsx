@@ -74,3 +74,46 @@ export function RequireAuth({ children }: { children: ReactNode }) {
   }
   return children
 }
+
+/** For owner-only pages. Tenants get a one-click switch instead of an error. */
+export function RequireOwner({ children }: { children: ReactNode }) {
+  const { user, updateProfile } = useAuth()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  if (user?.role === 'owner') return children
+  const staff = user?.role === 'verifier' || user?.role === 'admin'
+  return (
+    <div className="auth-card">
+      <h1>List your property</h1>
+      {staff ? (
+        <p className="muted">Staff accounts can't list properties. Use an owner account.</p>
+      ) : (
+        <div className="stack">
+          <p className="muted">
+            You're signed in as a tenant. Switch to an owner account to list a flat. You can still browse
+            and switch back any time from Edit profile.
+          </p>
+          {error && <p className="form-error">{error}</p>}
+          <button
+            type="button"
+            className="button-primary"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true)
+              setError(null)
+              try {
+                await updateProfile({ role: 'owner' })
+              } catch (e) {
+                setError((e as Error).message)
+              } finally {
+                setBusy(false)
+              }
+            }}
+          >
+            {busy ? 'Switching…' : 'Switch to owner'}
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}

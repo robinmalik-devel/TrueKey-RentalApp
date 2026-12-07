@@ -65,6 +65,19 @@ export default function UserMenu() {
               {formatPhone(user.phone)} · {user.role === 'owner' ? 'Owner' : user.role === 'tenant' ? 'Tenant' : user.role}
             </span>
           </div>
+          {user.role === 'owner' && (
+            <button
+              type="button"
+              role="menuitem"
+              className="menu-item"
+              onClick={() => {
+                setOpen(false)
+                navigate('/my/listings')
+              }}
+            >
+              My listings
+            </button>
+          )}
           <button
             type="button"
             role="menuitem"
