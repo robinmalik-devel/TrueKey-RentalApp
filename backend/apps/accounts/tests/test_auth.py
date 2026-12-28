@@ -205,3 +205,42 @@ class TestMe:
         assert (
             client.put(reverse("me"), {"name": "x"}, format="json").status_code == 405
         )
+
+
+class TestLogoutAndRotation:
+    def _login(self, client):
+        request_code(client)
+        return verify(client, last_code()).data
+
+    def test_logout_blacklists_refresh_token(self, api_client):
+        tokens = self._login(api_client)
+        resp = api_client.post(
+            reverse("logout"), {"refresh": tokens["refresh"]}, format="json"
+        )
+        assert resp.status_code == 200
+        resp = api_client.post(
+            reverse("token-refresh"), {"refresh": tokens["refresh"]}, format="json"
+        )
+        assert resp.status_code == 401
+
+    def test_refresh_rotates_and_old_token_dies(self, api_client):
+        tokens = self._login(api_client)
+        first = api_client.post(
+            reverse("token-refresh"), {"refresh": tokens["refresh"]}, format="json"
+        )
+        assert first.status_code == 200
+        assert first.data["refresh"] != tokens["refresh"]
+        replay = api_client.post(
+            reverse("token-refresh"), {"refresh": tokens["refresh"]}, format="json"
+        )
+        assert replay.status_code == 401
+
+
+class TestDevEcho:
+    def test_code_not_echoed_by_default(self, api_client):
+        assert "dev_code" not in request_code(api_client).data
+
+    def test_code_echoed_when_enabled(self, api_client, settings):
+        settings.OTP_DEV_ECHO_CODE = True
+        resp = request_code(api_client)
+        assert resp.data["dev_code"] == last_code()
