@@ -1,8 +1,22 @@
+from math import asin, cos, radians, sin, sqrt
 from typing import ClassVar
 
+from django.contrib.gis.geos import Point
+from django.utils import timezone
 from rest_framework import serializers
 
+from .cities import MAX_DISTANCE_KM, SUPPORTED_CITIES
 from .models import Amenity, Listing, Preference, SafetyFeature
+
+
+def haversine_km(lat1, lng1, lat2, lng2):
+    lat1, lng1, lat2, lng2 = map(radians, (lat1, lng1, lat2, lng2))
+    a = (
+        sin((lat2 - lat1) / 2) ** 2
+        + cos(lat1) * cos(lat2) * sin((lng2 - lng1) / 2) ** 2
+    )
+    return 2 * 6371 * asin(sqrt(a))
+
 
 # Public coordinates are rounded to ~100 m so the exact building stays private
 # until a visit is booked.
@@ -145,4 +159,142 @@ class ListingSearchParams(serializers.Serializer):
             raise serializers.ValidationError(
                 {"max_rent": "Must be at least min_rent."}
             )
+        return attrs
+
+
+# --- Owner-facing -------------------------------------------------------------
+
+
+class LatLngField(serializers.Field):
+    """A PostGIS Point as {"lat": 12.97, "lng": 77.59}."""
+
+    default_error_messages: ClassVar[dict[str, str]] = {
+        "invalid": "Send the location as an object with numeric lat and lng."
+    }
+
+    def to_representation(self, value):
+        return {"lat": value.y, "lng": value.x}
+
+    def to_internal_value(self, data):
+        try:
+            lat, lng = float(data["lat"]), float(data["lng"])
+        except (TypeError, KeyError, ValueError):
+            self.fail("invalid")
+        if not (-90 <= lat <= 90 and -180 <= lng <= 180):
+            self.fail("invalid")
+        return Point(lng, lat, srid=4326)
+
+
+def tag_list(choices, **kwargs):
+    return serializers.ListField(
+        child=serializers.ChoiceField(choices.choices), required=False, **kwargs
+    )
+
+
+class OwnerListingSerializer(serializers.ModelSerializer):
+    """What an owner sees and edits for their own listings, private fields included."""
+
+    location = LatLngField()
+    preferences = tag_list(
+        Preference,
+        allow_empty=False,
+        error_messages={"empty": "Pick at least one type of tenant."},
+    )
+    safety_features = tag_list(SafetyFeature)
+    amenities = tag_list(Amenity)
+    is_editable = serializers.BooleanField(read_only=True)
+
+    class Meta:
+        model = Listing
+        fields = (
+            "id",
+            "status",
+            "is_editable",
+            "review_note",
+            "verified_at",
+            "created_at",
+            "updated_at",
+            "title",
+            "description",
+            "property_type",
+            "bedrooms",
+            "bathrooms",
+            "area_sqft",
+            "furnishing",
+            "floor",
+            "total_floors",
+            "rent",
+            "deposit",
+            "maintenance",
+            "available_from",
+            "address_line",
+            "locality",
+            "city",
+            "pincode",
+            "location",
+            "preferences",
+            "safety_features",
+            "amenities",
+        )
+        read_only_fields = (
+            "status",
+            "review_note",
+            "verified_at",
+            "created_at",
+            "updated_at",
+        )
+        extra_kwargs: ClassVar[dict[str, dict]] = {
+            "rent": {"min_value": 1000, "max_value": 10_00_000},
+            "title": {"min_length": 10},
+        }
+
+    def validate_city(self, value):
+        match = next(
+            (c for c in SUPPORTED_CITIES if c.lower() == value.strip().lower()), None
+        )
+        if match is None:
+            raise serializers.ValidationError(
+                f"We don't cover {value} yet. Choose one of: {', '.join(SUPPORTED_CITIES)}."
+            )
+        return match
+
+    def validate_available_from(self, value):
+        # Older drafts may keep a date that has since passed; new dates can't be in the past.
+        unchanged = self.instance is not None and value == self.instance.available_from
+        if value < timezone.localdate() and not unchanged:
+            raise serializers.ValidationError("Pick today or a later date.")
+        return value
+
+    def _dedupe(self, values):
+        return list(dict.fromkeys(values))
+
+    def validate(self, attrs):
+        for key in ("preferences", "safety_features", "amenities"):
+            if key in attrs:
+                attrs[key] = self._dedupe(attrs[key])
+
+        def get(name):
+            return attrs.get(name, getattr(self.instance, name, None))
+
+        errors = {}
+        rent, deposit = get("rent"), get("deposit")
+        if rent and deposit is not None and deposit > rent * 12:
+            errors["deposit"] = "Deposit can be at most 12 months' rent."
+        floor, total = get("floor"), get("total_floors")
+        if floor is not None and total is not None and floor > total:
+            errors["floor"] = "Floor can't be above the building's top floor."
+        is_studio = get("property_type") == Listing.PropertyType.STUDIO
+        if is_studio and get("bedrooms") not in (0, 1):
+            errors["bedrooms"] = "A studio has 0 or 1 bedroom."
+
+        city, location = get("city"), get("location")
+        if city in SUPPORTED_CITIES and location is not None:
+            km = haversine_km(*SUPPORTED_CITIES[city], location.y, location.x)
+            if km > MAX_DISTANCE_KM:
+                errors["location"] = (
+                    f"The pin is {km:.0f} km from {city}. Check the map."
+                )
+
+        if errors:
+            raise serializers.ValidationError(errors)
         return attrs
